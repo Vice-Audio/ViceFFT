@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.21)
+project(ViceFFT LANGUAGES CXX)
+
+add_library(vice_fft INTERFACE)
+add_library(ViceAudio::FFT ALIAS vice_fft)
+target_include_directories(vice_fft INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(vice_fft INTERFACE cxx_std_20)
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(vice_fft_self_test tests/real_fft_test.cpp)
+        target_link_libraries(vice_fft_self_test PRIVATE ViceAudio::FFT)
+        add_test(NAME vice_fft_self_test COMMAND vice_fft_self_test)
+    endif()
+endif()

@@ -1,0 +1,7 @@
+# ViceFFT source notice
+
+On 2026-11-28, Vice Audio extracted `real_fft.hpp` and `real_fft_lanes.hpp` from Lamp commit `5817f343515a06bdf5e38ec1b7b99ec62a0e2d73`. Vice Audio changed the enclosing namespace from `lamp::dsp` to `viceaudio::fft` for standalone use. Both headers retain their copyright and [AGPL-3.0-only license](LICENSE.md).
+
+## 한국어
+
+2026-11-28에 Vice Audio는 위 Lamp 커밋에서 FFT 헤더 두 개를 추출했습니다. 독립 라이브러리로 사용할 수 있도록 네임스페이스를 `lamp::dsp`에서 `viceaudio::fft`로 변경했습니다. 두 헤더의 원저작권 및 AGPL-3.0-only 고지를 유지합니다.
