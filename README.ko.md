@@ -25,4 +25,4 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## 출처 및 라이선스
 
-FFT 구현은 Vice Audio Lamp의 `5817f343515a06bdf5e38ec1b7b99ec62a0e2d73` 커밋에서 가져왔으며 독립 사용을 위해 네임스페이스를 분리했습니다. 기존 [AGPL-3.0-only](LICENSE.md) 고지를 유지합니다.
+FFT 구현은 Vice Audio Lamp의 `5817f343515a06bdf5e38ec1b7b99ec62a0e2d73` 커밋에서 가져왔으며 독립 사용을 위해 네임스페이스를 분리했습니다. 이 리비전에는 [MITNC-1.0](LICENSE.md)을 적용합니다. 기존 `v0.1.0-rc.1` 배포본은 AGPL-3.0-only를 유지합니다.

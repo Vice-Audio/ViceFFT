@@ -25,7 +25,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## Provenance and license
 
-On 2026-11-28, Vice Audio extracted the two FFT headers from Lamp commit `5817f343515a06bdf5e38ec1b7b99ec62a0e2d73` and changed their namespace from `lamp::dsp` to `viceaudio::fft` for standalone use. The headers retain the original [AGPL-3.0-only](LICENSE.md) notice.
+On 2026-11-28, Vice Audio extracted the two FFT headers from Lamp commit `5817f343515a06bdf5e38ec1b7b99ec62a0e2d73` and changed their namespace from `lamp::dsp` to `viceaudio::fft` for standalone use. This revision is licensed under [MITNC-1.0](LICENSE.md). The earlier `v0.1.0-rc.1` release remains under AGPL-3.0-only.
 
 
 [Source notice / 변경 고지](NOTICE.md)
