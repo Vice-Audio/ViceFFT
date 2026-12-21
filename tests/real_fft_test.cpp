@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Copyright (C) 2026 Vice Audio
 
 #include <viceaudio/fft/real_fft.hpp>
