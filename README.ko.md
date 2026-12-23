@@ -1,5 +1,6 @@
 # Vice FFT
 
+[![MITNC-1.0 라이선스](https://img.shields.io/badge/License-MITNC--1.0-2563eb)](LICENSE.md)
 
 [English](README.md)
 
