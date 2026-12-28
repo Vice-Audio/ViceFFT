@@ -1,0 +1,155 @@
+name: Vice Audio policy 1.4.0
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
+permissions:
+  contents: read
+  statuses: read
+concurrency:
+  group: vice-1.4.0-public-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  policy:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the reviewed commit series
+        shell: python3 -I -B {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          ACCOUNT = 'vice-audio-dev'
+          EMAIL = '360144090+vice-audio-dev@users.noreply.github.com'
+          PREFIX = '(?:feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(?:\\([A-Za-z0-9_./-]+\\))?'
+          OPERATOR = 'vice-audio-dev'
+          OPERATOR_ID = 360144090
+          CONTEXT = 'vice/local-ci'
+          PUBLIC = [1480628010, 1487725774, 1487725779, 1487725788]
+          RESERVED = re.compile('\\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\\s*:?\\s*(?:[\\w.-]+/[\\w.-]+)?(?:#\\d|https?://github\\.com/)|\\[(?:(?:skip (?:ci|actions))|(?:(?:ci|actions) skip)|no ci)\\]|skip-checks\\s*:', re.I)
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def check_description(subject, validation):
+              match = isinstance(subject, str) and re.fullmatch(rf"{PREFIX}: ([A-Za-z][ -~]*)", subject)
+              require(match and subject == subject.strip() and not RESERVED.search(subject)
+                      and not re.search(rf"(?:^|[\s;]){PREFIX}: ", match[1])
+                      and match[1].lower() not in {"wip", "changes", "misc", "misc changes", "update", "update everything"},
+                      "Use one English subject: type(scope): specific change or type: specific change")
+              require(isinstance(validation, str) and validation == validation.strip() and validation.isprintable()
+                      and len(validation.split()) >= 2 and validation.lower() not in {"not run", "not tested"}
+                      and not RESERVED.search(validation), "Supply a specific single-line validation result")
+
+          def message_for(parent, tree, paths, subject, validation, codex=False):
+              """Checksum the exact change and its review description. Identity is checked separately."""
+              check_description(subject, validation)
+              record = json.dumps([parent, tree, sorted(paths), subject, validation, codex], separators=(",", ":"))
+              digest = hashlib.sha256(record.encode("ascii")).hexdigest()
+              attribution = "\n\nAssisted-by: OpenAI Codex" if codex else ""
+              return f"{subject}\n\nValidation: {validation}\n\nVice-Atomic: v1 {digest}{attribution}"
+
+          def validate_message(parent, tree, paths, message):
+              lines = message.splitlines()
+              require(len(lines) in (5, 7) and lines[2].startswith("Validation: "), "Missing atomic record")
+              expected = message_for(parent, tree, paths, lines[0], lines[2][12:], len(lines) == 7)
+              require(message == expected, "Commit differs from its atomic record")
+              return lines[0]
+
+          def git(root, *args, payload=None, binary=False):
+              command = ["git", "-C", str(root), "-c", "user.name=" + ACCOUNT, "-c", "user.email=" + EMAIL,
+                         "-c", "credential.https://github.com.username=" + ACCOUNT, *args]
+              env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0",
+                         GIT_ALLOW_PROTOCOL="file")
+              options = {"stdin": subprocess.DEVNULL} if payload is None else {"input": payload}
+              output = subprocess.check_output(command, env=env, **options)
+              return output if binary else output.decode("utf-8").rstrip("\n")
+
+          def verify_range(root, base, head):
+              """Check the full PR chain, including intermediate commits and both sides of a rename."""
+              require(all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (base, head)) and base != head,
+                      "Expected a non-empty commit range with full object IDs")
+              parent = base
+              reviewed = []
+              subjects = set()
+              rows = git(root, "log", "--no-show-signature", "--reverse", "-z", "--format=%H%x00%P%x00%T%x00%B",
+                         base + ".." + head, "--").split("\0")
+              require(len(rows) >= 5 and len(rows) % 4 == 1 and not rows[-1], "Incomplete commit range")
+              for offset in range(0, len(rows)-1, 4):
+                  sha, parents, tree, message = rows[offset:offset+4]
+                  require(parents == parent, "Synchronize the base and keep a linear task branch")
+                  paths = git(root, "diff-tree", "--no-commit-id", "-r", "--name-only", "--no-renames", "-z",
+                              parent, sha, "--").split("\0")
+                  require(len(paths) > 1 and not paths[-1] and all(paths[:-1]), "Empty or incomplete atomic change")
+                  subject = validate_message(parent, tree, paths[:-1], message.removesuffix("\n"))
+                  require(subject not in subjects, "Describe each atomic purpose separately")
+                  subjects.add(subject)
+                  reviewed.append(dict(sha=sha, parent=parent, tree=tree, paths=sorted(paths[:-1]), subject=subject))
+                  parent = sha
+              require(parent == head, "Incomplete commit range")
+              return dict(status="VERIFIED", base=base, head=head, commits=reviewed)
+
+          def stamp(repository, base, head, tree):
+              require(type(repository) is int and repository > 0 and all(isinstance(s, str)
+                      and re.fullmatch("[a-f0-9]{40}", s) and s != "0"*40 for s in (base, head, tree))
+                      and base != head, "Invalid status revision")
+              raw = json.dumps([repository, base, head, tree], separators=(",", ":"))
+              return hashlib.sha256(raw.encode("ascii")).hexdigest()[:32]
+
+          def description(repository, base, head, tree, proof):
+              require(isinstance(proof, str) and re.fullmatch("[a-f0-9]{64}", proof) and proof != "0"*64,
+                      "Missing original evidence digest")
+              return "v1.4.0 " + stamp(repository, base, head, tree) + " " + proof
+
+          def verify_status(statuses, repository, base, head, tree, proof=None):
+              """The remote job checks the receipt. The controller must also supply the original proof."""
+              require(isinstance(statuses, list) and all(isinstance(r, dict) and type(r.get("id")) is int
+                      and r["id"] > 0 and isinstance(r.get("context"), str) for r in statuses), "Invalid status list")
+              require(len(statuses) == len({s["id"] for s in statuses}), "Repeated status page")
+              rows = [s for s in statuses if s["context"].casefold() == CONTEXT]
+              require(rows and all(s["context"] == CONTEXT and s.get("creator", {}).get("login") == OPERATOR
+                      and s["creator"].get("id") == OPERATOR_ID and s["creator"].get("type") == "User"
+                      for s in rows), "Missing or untrusted local status")
+              # GitHub returns newest first. Do not fall back to a preceding success.
+              current = rows[0]
+              require(current["state"] == "success" and isinstance(current.get("description"), str),
+                      "Latest local status did not pass")
+              if proof is None:
+                  proof = current["description"].split(" ")[-1]
+              expected = description(repository, base, head, tree, proof)
+              require(current["description"] == expected and sum(s.get("description") == expected for s in rows) == 1,
+                      "Stale, substituted or duplicated evidence")
+              return current["id"]
+
+          def read_statuses(head):
+              name = os.environ["GITHUB_REPOSITORY"]
+              require(re.fullmatch("Vice-Audio/[A-Za-z0-9_.-]+", name) and re.fullmatch("[a-f0-9]{40}", head),
+                      "Unexpected repository or revision")
+              url = f"https://api.github.com/repos/{name}/commits/{head}/statuses?per_page=100"
+              request = Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+              with urlopen(request, timeout=30) as response:
+                  require(response.url == url and response.status == 200 and not response.headers.get("Link"),
+                          "Incomplete status history, review manually")
+                  return json.load(response)
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          repo = event["repository"]
+          pr = event["pull_request"]
+          number = repo["id"]
+          require(number in PUBLIC and repo["owner"]["id"] == 361826882 and repo["private"] is False
+                  and pr["base"]["repo"]["id"] == pr["head"]["repo"]["id"] == number
+                  and pr["base"]["ref"] == "main", "Use a reviewed maintainer branch on the public repository")
+          base, head = pr["base"]["sha"], pr["head"]["sha"]
+          check_description(pr["title"], "PR title")
+          commits = verify_range(".", base, head)["commits"]
+          require(git(".", "show", "-s", "--format=%P", "HEAD").split() == [base, head], "Recheck the merge parents")
+          tree = git(".", "rev-parse", "HEAD^{tree}")
+          require(git(".", "rev-parse", head + "^{tree}") == tree, "Unexpected merge result")
+          verify_status(read_statuses(head), number, base, head, tree)
+          print("Verified", len(commits), "atomic changes and the current maintainer receipt")
